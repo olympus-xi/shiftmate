@@ -6,15 +6,17 @@
  *   1. Constants & State
  *   2. Utilities
  *   3. Storage (load/save)
- *   4. Page Navigation
- *   5. Toolbar / View Mode
- *   6. Render Schedule (2 มุมมอง)
- *   7. Assign Modal
- *   8. Employee CRUD
- *   9. Shift CRUD
- *  10. Summary (และหน้าย้อนหลัง)
- *  11. Backup (Import/Export)
- *  12. Init
+ *   4. Owner profile (single-user)
+ *   5. Page Navigation
+ *   6. Toolbar / View Mode
+ *   7. Render Schedule (ของฉัน + 2 มุมมองทีม)
+ *   8. Assign Modal
+ *   9. Employee CRUD
+ *  10. Shift CRUD
+ *  11. Summary (และหน้าย้อนหลัง)
+ *  12. Settings
+ *  13. Backup (Import/Export)
+ *  14. Init
  * ===================================================================== */
 'use strict';
 
@@ -28,6 +30,11 @@
 const LS_EMPLOYEES = 'wk_employees';
 const LS_SHIFTS = 'wk_shifts';
 const LS_SCHEDULE = 'wk_schedule';
+// รหัสพนักงานที่เป็นเจ้าของตาราง (ไม่ใส่ในไฟล์สำรอง เพื่อให้รูปแบบเดิมใช้ต่อได้)
+const LS_OWNER = 'wk_owner_id';
+
+const DEFAULT_OWNER_NAME = 'ฉัน';
+const DEFAULT_OWNER_POSITION = 'ผู้ใช้';
 
 // ชื่อวัน/เดือนภาษาไทย
 const THAI_DAYS_SHORT = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
@@ -69,6 +76,8 @@ const state = {
   currentDate: new Date(),  // วันที่อ้างอิงของ toolbar
   viewMode: 'week',         // 'day' | 'week' | 'month'
   layout: 'employee',       // 'employee' = (A) แถวพนักงาน | 'shift' = (B) แถวผลัด
+  scheduleScope: 'personal', // 'personal' = ตารางของเจ้าของ | 'team' = ตารางทีม
+  ownerId: '',              // พนักงานที่ถือเป็นเจ้าของตารางหลัก
   page: 'schedule',         // หน้าปัจจุบัน
   assign: {                 // สถานะของ modal กำหนดผลัด
     empId: '',
@@ -515,11 +524,22 @@ function saveJSON(key, value) {
 function saveEmployees() { return saveJSON(LS_EMPLOYEES, state.employees); }
 function saveShifts() { return saveJSON(LS_SHIFTS, state.shifts); }
 function saveSchedule() { return saveJSON(LS_SCHEDULE, state.schedule); }
+function saveOwnerId() {
+  try {
+    if (state.ownerId) localStorage.setItem(LS_OWNER, state.ownerId);
+    else localStorage.removeItem(LS_OWNER);
+    return true;
+  } catch (err) {
+    showToast('บันทึกข้อมูลไม่สำเร็จ (พื้นที่เก็บข้อมูลเต็มหรือถูกปิดใช้งาน)');
+    return false;
+  }
+}
 function saveAll() {
   const a = saveEmployees();
   const b = saveShifts();
   const c = saveSchedule();
-  return a && b && c;
+  const d = saveOwnerId();
+  return a && b && c && d;
 }
 
 // สร้างรายการผลัดเริ่มต้นพร้อม id
@@ -556,11 +576,92 @@ function loadAll() {
     state.shifts = buildDefaultShifts();
     saveShifts();
   }
+
+  const storedOwner = (function () {
+    try { return localStorage.getItem(LS_OWNER) || ''; }
+    catch (err) { return ''; }
+  })();
+  state.ownerId = storedOwner;
 }
 
 
 /* =====================================================================
- * 4. Page Navigation
+ * 4. Owner profile (single-user)
+ *    สร้างโปรไฟล์อัตโนมัติเมื่อยังไม่มีพนักงาน และเลือกเจ้าของตาราง
+ *    เมื่อมีหลายคน โดยไม่ลบรายชื่อเดิม
+ * ===================================================================== */
+
+function getOwner() {
+  return getEmployee(state.ownerId);
+}
+
+function countScheduleFor(empId) {
+  return countScheduleWhere(function (en, id) { return id === empId; });
+}
+
+// เลือกเจ้าของจากรายชื่อที่มีอยู่: คนเดียวใช้คนนั้น, หลายคนใช้คนที่มีตารางมากที่สุด
+function pickOwnerFromEmployees() {
+  if (state.employees.length === 0) return '';
+  if (state.employees.length === 1) return state.employees[0].id;
+  let best = state.employees[0];
+  let bestCount = countScheduleFor(best.id);
+  for (let i = 1; i < state.employees.length; i++) {
+    const emp = state.employees[i];
+    const n = countScheduleFor(emp.id);
+    if (n > bestCount) {
+      best = emp;
+      bestCount = n;
+    }
+  }
+  return best.id;
+}
+
+function createDefaultOwner() {
+  const owner = {
+    id: uid(),
+    code: '',
+    fullname: DEFAULT_OWNER_NAME,
+    position: DEFAULT_OWNER_POSITION,
+    phone: ''
+  };
+  state.employees.push(owner);
+  state.ownerId = owner.id;
+  saveEmployees();
+  saveOwnerId();
+  return owner;
+}
+
+// ทำให้มีเจ้าของตารางเสมอ โดยไม่ลบพนักงานคนอื่น
+// opts.announce = true → แจ้งเมื่อเพิ่งย้ายข้อมูลหลายคน
+function ensureOwnerProfile(opts) {
+  opts = opts || {};
+  if (state.employees.length === 0) {
+    createDefaultOwner();
+    if (opts.announceCreated) showToast('สร้างโปรไฟล์ของคุณแล้ว แตะวันเพื่อใส่ผลัด');
+    return;
+  }
+  if (state.ownerId && getEmployee(state.ownerId)) {
+    saveOwnerId();
+    return;
+  }
+  const picked = pickOwnerFromEmployees();
+  state.ownerId = picked;
+  saveOwnerId();
+  if (opts.announce && state.employees.length > 1) {
+    const owner = getOwner();
+    showToast('ตั้ง "' + (owner ? owner.fullname : '') + '" เป็นเจ้าของตาราง คนอื่นยังอยู่ในตั้งค่า');
+  }
+}
+
+function setOwnerId(id) {
+  if (!getEmployee(id)) return;
+  state.ownerId = id;
+  saveOwnerId();
+}
+
+
+/* =====================================================================
+ * 5. Page Navigation
  *    สลับหน้าด้วย class .active (ไม่ reload) + เมนู hamburger บนมือถือ
  * ===================================================================== */
 
@@ -573,13 +674,20 @@ function setNavOpen(open) {
 }
 
 // สลับไปหน้าที่ต้องการ
+function navPageFor(name) {
+  if (name === 'employees' || name === 'summary') return 'settings';
+  if (name === 'schedule' && state.scheduleScope === 'team') return 'settings';
+  return name;
+}
+
 function showPage(name) {
   state.page = name;
   $$('.page').forEach(function (p) {
     p.classList.toggle('active', p.id === 'page-' + name);
   });
+  const navName = navPageFor(name);
   $$('.nav-btn').forEach(function (b) {
-    b.classList.toggle('active', b.dataset.page === name);
+    b.classList.toggle('active', b.dataset.page === navName);
   });
 
   // toolbar ใช้เฉพาะหน้าตารางงาน
@@ -599,24 +707,43 @@ function showPage(name) {
   } else if (name === 'summary') {
     if (!$('#summaryDate').value) $('#summaryDate').value = toISO(new Date());
     loadSummary();
+  } else if (name === 'settings') {
+    renderSettings();
   }
   window.scrollTo(0, 0);
+}
+
+function openPersonalSchedule() {
+  state.scheduleScope = 'personal';
+  showPage('schedule');
+}
+
+function openTeamSchedule() {
+  state.scheduleScope = 'team';
+  showPage('schedule');
 }
 
 // ผูกอีเวนต์ของ Nav และ Hamburger
 function bindNavigation() {
   $('#mainNav').addEventListener('click', function (e) {
     const btn = e.target.closest('.nav-btn');
-    if (btn) showPage(btn.dataset.page);
+    if (!btn) return;
+    if (btn.dataset.page === 'schedule') openPersonalSchedule();
+    else showPage(btn.dataset.page);
   });
   $('#btnHamburger').addEventListener('click', function () {
     setNavOpen(!$('#mainNav').classList.contains('open'));
+  });
+  document.addEventListener('click', function (e) {
+    const jump = e.target.closest('[data-page]');
+    if (!jump || jump.classList.contains('nav-btn')) return;
+    if (jump.dataset.page) showPage(jump.dataset.page);
   });
 }
 
 
 /* =====================================================================
- * 5. Toolbar / View Mode
+ * 6. Toolbar / View Mode
  *    เลือก วัน/สัปดาห์/เดือน, เลื่อนช่วงเวลา, สลับมุมมอง (A)/(B)
  * ===================================================================== */
 
@@ -628,6 +755,10 @@ function updateToolbarLabels() {
   });
   $('#layoutModeLabel').textContent =
     state.layout === 'employee' ? '(แถว = พนักงาน)' : '(แถว = ผลัด)';
+  const team = state.scheduleScope === 'team';
+  $('#btnSwapLayout').hidden = !team;
+  $('#teamBanner').hidden = !team;
+  $('#toolbar').classList.toggle('toolbar-personal', !team);
 }
 
 // เปลี่ยน view mode
@@ -666,14 +797,73 @@ function bindToolbar() {
   $('#btnNext').addEventListener('click', function () { shiftRange(1); });
   $('#btnToday').addEventListener('click', goToday);
   $('#btnSwapLayout').addEventListener('click', toggleLayout);
+  $('#btnBackToMine').addEventListener('click', openPersonalSchedule);
 }
 
 
 /* =====================================================================
- * 6. Render Schedule (2 มุมมอง)
+ * 7. Render Schedule (ของฉัน + 2 มุมมองทีม)
+ *    ของฉัน: แต่ละวันแตะครั้งเดียวเพื่อใส่ผลัด
  *    (A) แถว = พนักงาน, คอลัมน์ = วัน, cell = chip ผลัด
  *    (B) แถว = ผลัด,   คอลัมน์ = วัน, cell = ชื่อคน (list)
  * ===================================================================== */
+
+function personalDayInner(iso, d) {
+  const owner = getOwner();
+  const entry = owner ? getEntry(iso, owner.id) : null;
+  if (entry) return chipHTML(getShift(entry.shiftId), entry.ot);
+  return '<span class="my-day-empty">แตะเพื่อใส่ผลัด</span>';
+}
+
+function personalDayButton(d, todayIso, extraClass) {
+  const iso = toISO(d);
+  const cls = ['my-day'];
+  if (extraClass) cls.push(extraClass);
+  if (iso === todayIso) cls.push('today');
+  if (d.getDay() === 0 || d.getDay() === 6) cls.push('weekend');
+  return '<button type="button" class="' + cls.join(' ') + '" data-date="' + iso +
+    '" aria-label="กำหนดผลัด ' + formatThaiDate(d) + '">' +
+    '<span class="my-day-date"><span class="dow">' + THAI_DAYS_SHORT[d.getDay()] +
+    '</span><span class="dom">' + d.getDate() + '</span>' +
+    '<small>' + THAI_MONTHS_SHORT[d.getMonth()] + '</small></span>' +
+    '<span class="my-day-shift">' + personalDayInner(iso, d) + '</span></button>';
+}
+
+// ตารางของเจ้าของ: วัน = การ์ดใหญ่, สัปดาห์ = รายการ 7 วัน, เดือน = ปฏิทิน
+function buildPersonalView(dates) {
+  const owner = getOwner();
+  if (!owner) {
+    return '<div class="empty-state">กำลังเตรียมโปรไฟล์ของคุณ...</div>';
+  }
+  const todayIso = toISO(new Date());
+  let html = '<div class="my-schedule view-' + state.viewMode + '">';
+  html += '<div class="my-schedule-head"><strong>' + escapeHtml(owner.fullname) +
+    '</strong><small>แตะวันเพื่อใส่ผลัด</small></div>';
+
+  if (state.viewMode === 'month') {
+    const first = dates[0];
+    const lead = (first.getDay() + 6) % 7;
+    html += '<div class="my-month-head">';
+    ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'].forEach(function (label) {
+      html += '<span>' + label + '</span>';
+    });
+    html += '</div><div class="my-month-grid">';
+    for (let i = 0; i < lead; i++) html += '<span class="my-month-pad" aria-hidden="true"></span>';
+    dates.forEach(function (d) {
+      html += personalDayButton(d, todayIso, 'my-day-compact');
+    });
+    html += '</div>';
+  } else {
+    html += '<div class="my-day-list">';
+    dates.forEach(function (d) {
+      html += personalDayButton(d, todayIso, state.viewMode === 'day' ? 'my-day-hero' : '');
+    });
+    html += '</div>';
+  }
+
+  html += '</div>';
+  return html;
+}
 
 // หัวคอลัมน์วันที่
 function dateHeadHTML(d, todayIso) {
@@ -812,7 +1002,12 @@ function renderSchedule(opts) {
   renderLegend();
 
   const dates = getVisibleDates();
-  wrap.innerHTML = state.layout === 'employee' ? buildEmployeeView(dates) : buildShiftView(dates);
+  wrap.classList.toggle('personal-wrap', state.scheduleScope === 'personal');
+  if (state.scheduleScope === 'personal') {
+    wrap.innerHTML = buildPersonalView(dates);
+  } else {
+    wrap.innerHTML = state.layout === 'employee' ? buildEmployeeView(dates) : buildShiftView(dates);
+  }
 
   if (opts.resetScroll) {
     wrap.scrollTop = 0;
@@ -827,6 +1022,11 @@ function renderSchedule(opts) {
 // แตะ cell → เปิด modal กำหนดผลัด
 function bindScheduleClicks() {
   $('#scheduleWrap').addEventListener('click', function (e) {
+    const myDay = e.target.closest('.my-day');
+    if (myDay) {
+      openAssign(state.ownerId, myDay.dataset.date, {});
+      return;
+    }
     // (B) แตะชื่อคน → แก้ผลัดของคนนั้น
     const nameBtn = e.target.closest('.name-item');
     if (nameBtn) {
@@ -846,7 +1046,7 @@ function bindScheduleClicks() {
 
 
 /* =====================================================================
- * 7. Assign Modal
+ * 8. Assign Modal
  *    กำหนดผลัดให้พนักงาน 1 คน / 1 วัน (1 พนักงาน = 1 ผลัด/วัน)
  *    OT เก็บเป็น flag ใน schedule[date][empId].ot
  * ===================================================================== */
@@ -923,6 +1123,8 @@ function updateAssignTitle() {
   const dateText = formatThaiDate(parseISO(a.date));
   if (a.pick) {
     $('#assignTitle').textContent = 'กำหนดผลัด • ' + dateText;
+  } else if (a.empId === state.ownerId && state.scheduleScope === 'personal') {
+    $('#assignTitle').textContent = 'ผลัดของฉัน • ' + dateText;
   } else {
     const emp = getEmployee(a.empId);
     $('#assignTitle').textContent = (emp ? emp.fullname : '') + ' • ' + dateText;
@@ -934,6 +1136,9 @@ function updateAssignTitle() {
 // opts.presetShiftId    → ผลัดที่เลือกไว้ล่วงหน้า (ใช้จากมุมมอง B)
 function openAssign(empId, iso, opts) {
   opts = opts || {};
+  if (state.employees.length === 0) {
+    ensureOwnerProfile();
+  }
   if (state.employees.length === 0) {
     showToast('กรุณาเพิ่มพนักงานก่อน');
     return;
@@ -979,7 +1184,7 @@ function copyFromYesterday() {
   const prevIso = toISO(addDays(parseISO(a.date), -1));
   const entry = getEntry(prevIso, a.empId);
   if (!entry) {
-    showToast('เมื่อวานไม่ได้กำหนดผลัดให้พนักงานคนนี้');
+    showToast(a.empId === state.ownerId ? 'เมื่อวานยังไม่ได้กำหนดผลัด' : 'เมื่อวานไม่ได้กำหนดผลัดให้พนักงานคนนี้');
     return;
   }
   const shift = getShift(entry.shiftId);
@@ -1056,7 +1261,7 @@ function bindAssignModal() {
 
 
 /* =====================================================================
- * 8. Employee CRUD
+ * 9. Employee CRUD
  *    เพิ่ม/แก้ไข/ลบ พนักงาน (ลบแล้วลบ schedule ที่เกี่ยวข้องด้วย)
  * ===================================================================== */
 
@@ -1071,7 +1276,8 @@ function renderEmployees() {
     return '<article class="card" data-id="' + escapeHtml(emp.id) + '">' +
       '<div class="card-main">' +
         '<div class="card-title">' + escapeHtml(emp.fullname) +
-          (emp.code ? ' <span class="badge">' + escapeHtml(emp.code) + '</span>' : '') + '</div>' +
+          (emp.code ? ' <span class="badge">' + escapeHtml(emp.code) + '</span>' : '') +
+          (emp.id === state.ownerId ? ' <span class="badge badge-owner">เจ้าของตาราง</span>' : '') + '</div>' +
         '<div class="card-sub">' + escapeHtml(emp.position || '-') + '</div>' +
         '<div class="card-meta">' + icon('phone') + ' ' + (emp.phone
           ? '<a href="tel:' + escapeHtml(emp.phone.replace(/[^0-9+]/g, '')) + '">' + escapeHtml(emp.phone) + '</a>'
@@ -1133,9 +1339,11 @@ function saveEmployee(e) {
     state.employees.push({ id: uid(), code: code, fullname: fullname, position: position, phone: phone });
   }
   saveEmployees();
+  ensureOwnerProfile();
   closeModal($('#modalEmployee'));
   renderEmployees();
   renderSchedule();
+  if (state.page === 'settings') renderSettings();
   showToast('บันทึกพนักงานแล้ว');
   return true;
 }
@@ -1151,10 +1359,13 @@ function deleteEmployee(id) {
 
   state.employees = state.employees.filter(function (x) { return x.id !== id; });
   removeScheduleWhere(function (en, empId) { return empId === id; });
+  if (state.ownerId === id) state.ownerId = '';
   saveEmployees();
   saveSchedule();
+  ensureOwnerProfile();
   renderEmployees();
   renderSchedule();
+  if (state.page === 'settings') renderSettings();
   showToast('ลบพนักงานแล้ว');
 }
 
@@ -1174,7 +1385,7 @@ function bindEmployees() {
 
 
 /* =====================================================================
- * 9. Shift CRUD
+ * 10. Shift CRUD
  *    เพิ่ม/แก้ไข/ลบ ผลัด (ผลัดที่มีในตารางงานแล้วจะถูกปิดใช้งานแทนการลบ
  *    เพื่อเก็บประวัติไว้ และเปิดใช้อีกครั้งได้)
  * ===================================================================== */
@@ -1345,7 +1556,7 @@ function bindShifts() {
 
 
 /* =====================================================================
- * 10. Summary (และหน้าย้อนหลัง)
+ * 11. Summary (และหน้าย้อนหลัง)
  *     สรุปคนทำงานรายวันต่อผลัด, ดูตารางย้อนหลังรายเดือน (อ่านอย่างเดียว)
  * ===================================================================== */
 
@@ -1421,9 +1632,11 @@ function initHistory() {
   const sel = $('#historyEmployee');
   const prev = sel.value;
   sel.innerHTML = '<option value="">ทั้งหมด</option>' + state.employees.map(function (e) {
-    return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.fullname) + '</option>';
+    const mine = e.id === state.ownerId ? ' (ฉัน)' : '';
+    return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.fullname) + mine + '</option>';
   }).join('');
-  sel.value = state.employees.some(function (e) { return e.id === prev; }) ? prev : '';
+  if (state.employees.some(function (e) { return e.id === prev; })) sel.value = prev;
+  else sel.value = state.ownerId || '';
 }
 
 // โหลดตารางย้อนหลังของเดือนที่เลือก (เรียงจากวันล่าสุดไปเก่าสุด)
@@ -1502,7 +1715,7 @@ function bindSummaryHistory() {
 
 
 /* =====================================================================
- * 11. Backup (Import/Export)
+ * 13. Backup (Import/Export)
  *     Export: JSON / CSV / XLSX     Import: .json (แทนที่ทั้งหมด) / .csv / .xlsx (รวมข้อมูล)
  * ===================================================================== */
 
@@ -1974,10 +2187,14 @@ function importXLSX(buffer) {
 
 // วาดหน้าต่าง ๆ ใหม่หลังนำเข้าข้อมูล
 function refreshAfterImport() {
+  // คงเจ้าของเดิมถ้ายังอยู่ในรายชื่อ ไม่งั้นเลือกใหม่โดยไม่ลบใคร
+  if (!(state.ownerId && getEmployee(state.ownerId))) state.ownerId = '';
+  ensureOwnerProfile({ announce: true });
   renderSchedule({ resetScroll: true });
   renderEmployees();
   renderShifts();
   initHistory();
+  if (state.page === 'settings') renderSettings();
 }
 
 // จัดการไฟล์ที่เลือกนำเข้า
@@ -2037,7 +2254,52 @@ function bindBackup() {
 
 
 /* =====================================================================
- * 12. Init
+ * 12. Settings
+ *     โปรไฟล์เจ้าของ และทางเข้าเครื่องมือทีมที่ซ่อนจากเมนูหลัก
+ * ===================================================================== */
+
+function renderSettings() {
+  const owner = getOwner();
+  const card = $('#ownerCard');
+  if (!owner) {
+    card.innerHTML = '<div class="empty-state">ยังไม่มีโปรไฟล์</div>';
+  } else {
+    card.innerHTML =
+      '<div class="card-title">' + escapeHtml(owner.fullname) +
+        (owner.code ? ' <span class="badge">' + escapeHtml(owner.code) + '</span>' : '') + '</div>' +
+      '<div class="card-sub">' + escapeHtml(owner.position || '-') + '</div>' +
+      '<div class="card-meta">' + icon('phone') + ' ' + (owner.phone
+        ? escapeHtml(owner.phone) : '-') + '</div>';
+  }
+
+  const pickRow = $('#ownerPickRow');
+  const multi = state.employees.length > 1;
+  pickRow.hidden = !multi;
+  if (multi) {
+    $('#ownerSelect').innerHTML = state.employees.map(function (e) {
+      return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.fullname) +
+        (e.position ? ' (' + escapeHtml(e.position) + ')' : '') + '</option>';
+    }).join('');
+    $('#ownerSelect').value = state.ownerId;
+  }
+}
+
+function bindSettings() {
+  $('#btnEditOwner').addEventListener('click', function () {
+    if (!state.ownerId) ensureOwnerProfile();
+    openEmployeeForm(state.ownerId);
+  });
+  $('#ownerSelect').addEventListener('change', function (e) {
+    setOwnerId(e.target.value);
+    renderSettings();
+    showToast('เปลี่ยนเจ้าของตารางแล้ว');
+  });
+  $('#btnOpenTeamSchedule').addEventListener('click', openTeamSchedule);
+}
+
+
+/* =====================================================================
+ * 14. Init
  *     เริ่มต้นแอป: โหลดข้อมูล ผูกอีเวนต์ และแสดงหน้าตารางงาน
  * ===================================================================== */
 
@@ -2063,6 +2325,9 @@ function bindModals() {
 
 function init() {
   loadAll();
+  const firstRun = state.employees.length === 0;
+  const multiWithoutOwner = state.employees.length > 1 && !(state.ownerId && getEmployee(state.ownerId));
+  ensureOwnerProfile({ announceCreated: firstRun, announce: multiWithoutOwner });
 
   bindNavigation();
   bindToolbar();
@@ -2071,11 +2336,12 @@ function init() {
   bindEmployees();
   bindShifts();
   bindSummaryHistory();
+  bindSettings();
   bindBackup();
   bindModals();
 
   $('#summaryDate').value = toISO(new Date());
-  showPage('schedule');
+  openPersonalSchedule();
 }
 
 document.addEventListener('DOMContentLoaded', init);

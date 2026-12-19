@@ -274,6 +274,34 @@ button {
   color: var(--c-muted);
 }
 
+.toolbar-personal .toolbar-row:first-child {
+  justify-content: flex-start;
+}
+
+.team-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: var(--c-info-bg);
+  border: 1px solid rgba(0, 212, 255, 0.35);
+  border-radius: 12px;
+}
+
+.team-banner small {
+  display: block;
+  color: var(--c-muted);
+  font-size: 0.82rem;
+}
+
+.btn-back {
+  margin-bottom: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+}
+
 
 /* =====================================================================
  * 4. ปุ่ม ฟอร์ม และ input
@@ -954,6 +982,172 @@ td.cell > .cell-add:only-child {
   border: 0;
 }
 
+.table-wrap.personal-wrap {
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+}
+
+.my-schedule-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+.my-schedule-head small {
+  color: var(--c-muted);
+}
+
+.my-day-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.my-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  background: var(--c-card);
+  color: var(--c-text);
+  text-align: left;
+}
+
+.my-day:active {
+  background: var(--c-surface-hover);
+}
+
+.my-day.today {
+  border-color: var(--c-primary);
+  background: var(--c-info-bg);
+}
+
+.my-day.weekend .dow,
+.my-day.weekend .dom {
+  color: var(--c-danger);
+}
+
+.my-day-date {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.my-day-date .dow {
+  font-size: 0.85rem;
+}
+
+.my-day-date .dom {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.my-day-date small {
+  color: var(--c-muted);
+}
+
+.my-day-shift {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.my-day-empty {
+  color: var(--c-muted);
+  font-size: 0.88rem;
+}
+
+.my-day-hero {
+  min-height: 96px;
+  padding: 18px 16px;
+}
+
+.my-day-hero .dom {
+  font-size: 1.6rem;
+}
+
+.my-month-head,
+.my-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.my-month-head {
+  margin-bottom: 6px;
+  color: var(--c-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.my-day-compact {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: 72px;
+  padding: 6px 4px;
+  gap: 4px;
+}
+
+.my-day-compact .my-day-date {
+  justify-content: center;
+}
+
+.my-day-compact .my-day-date .dow,
+.my-day-compact .my-day-date small {
+  display: none;
+}
+
+.my-day-compact .my-day-shift {
+  justify-content: center;
+}
+
+.my-day-compact .my-day-empty {
+  font-size: 0.68rem;
+  text-align: center;
+}
+
+.my-day-compact .chip {
+  min-width: 0;
+  padding: 1px 5px;
+  font-size: 0.66rem;
+}
+
+.my-month-pad {
+  min-height: 72px;
+}
+
+.owner-card {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: var(--c-bg);
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+}
+
+.owner-pick {
+  margin-top: 14px;
+  margin-bottom: 0;
+}
+
+.badge-owner {
+  background: var(--c-info-bg);
+  color: var(--c-primary);
+}
+
 
 /* =====================================================================
  * 8. หน้าสรุป / ย้อนหลัง / สำรอง-นำเข้า
@@ -1333,8 +1527,13 @@ td.cell > .cell-add:only-child {
 
   .panel,
   .result-list,
-  .summary-total {
+  .summary-total,
+  .my-schedule {
     max-width: 720px;
+  }
+
+  .my-day-compact {
+    min-height: 84px;
   }
 
   .btn-stack {
