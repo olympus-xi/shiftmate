@@ -880,7 +880,7 @@ function dateHeadHTML(d, todayIso) {
 // (A) ตารางแถว = พนักงาน
 function buildEmployeeView(dates) {
   if (state.employees.length === 0) {
-    return '<div class="empty-state">ยังไม่มีพนักงาน<br>ไปที่เมนู "พนักงาน" เพื่อเพิ่มพนักงานก่อน</div>';
+    return '<div class="empty-state">ยังไม่มีพนักงาน<br>ไปที่ตั้งค่า → จัดการพนักงาน เพื่อเพิ่มรายชื่อ</div>';
   }
   const todayIso = toISO(new Date());
   let html = '<table class="sched-table layout-employee view-' + state.viewMode + '">';
