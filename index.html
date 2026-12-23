@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f0f23">
-  <title>ระบบจัดตารางงานพนักงานรายสัปดาห์</title>
+  <title>ตารางงานของฉัน — ShiftMate</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -31,7 +31,7 @@
 
   <!-- ==================== HEADER (sticky) ==================== -->
   <header id="appHeader" class="app-header">
-    <h1 class="app-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg> ระบบจัดตารางงานพนักงานรายสัปดาห์</h1>
+    <h1 class="app-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg> ตารางงานของฉัน</h1>
     <!-- ปุ่ม Hamburger แสดงเฉพาะมือถือ: กดเพื่อเปิด/ปิดเมนู Nav -->
     <button id="btnHamburger" class="hamburger" type="button"
             aria-label="เปิดเมนู" aria-expanded="false" aria-controls="mainNav">
@@ -43,10 +43,9 @@
   <nav id="mainNav" class="main-nav" aria-label="เมนูหลัก">
     <button type="button" class="nav-btn active" data-page="schedule">ตารางงาน</button>
     <button type="button" class="nav-btn" data-page="history">ย้อนหลัง</button>
-    <button type="button" class="nav-btn" data-page="employees">พนักงาน</button>
     <button type="button" class="nav-btn" data-page="shifts">ผลัด</button>
-    <button type="button" class="nav-btn" data-page="summary">สรุป</button>
     <button type="button" class="nav-btn" data-page="backup">สำรอง/นำเข้า</button>
+    <button type="button" class="nav-btn" data-page="settings">ตั้งค่า</button>
   </nav>
 
   <!-- ==================== TOOLBAR (sticky, แสดงเฉพาะหน้าตารางงาน) ==================== -->
@@ -58,8 +57,8 @@
         <button type="button" class="seg-btn active" data-view="week">สัปดาห์</button>
         <button type="button" class="seg-btn" data-view="month">เดือน</button>
       </div>
-      <!-- สลับมุมมอง (A) แถว=พนักงาน  (B) แถว=ผลัด -->
-      <button id="btnSwapLayout" type="button" class="btn btn-outline">
+      <!-- สลับมุมมองทีม: แสดงเฉพาะเมื่อเปิดตารางทีมจากตั้งค่า -->
+      <button id="btnSwapLayout" type="button" class="btn btn-outline" hidden>
         <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-swap"></use></svg> สลับมุมมอง
         <small id="layoutModeLabel" class="layout-mode-label"></small>
       </button>
@@ -77,6 +76,13 @@
 
     <!-- ---------- หน้า 1: ตารางงาน ---------- -->
     <section id="page-schedule" class="page active">
+      <div id="teamBanner" class="team-banner" hidden>
+        <div>
+          <strong>ตารางทีม</strong>
+          <small>มุมมองหลายคน — ข้อมูลเดิมยังอยู่ครบ</small>
+        </div>
+        <button id="btnBackToMine" type="button" class="btn btn-outline">กลับตารางของฉัน</button>
+      </div>
       <!-- ตารางถูกสร้างด้วย JS (renderSchedule) -->
       <div id="scheduleWrap" class="table-wrap"></div>
       <!-- คำอธิบายสีของผลัด -->
@@ -92,7 +98,7 @@
           <input type="month" id="historyMonth" class="input">
         </div>
         <div class="form-row">
-          <label for="historyEmployee">พนักงาน</label>
+          <label for="historyEmployee">ดูของใคร</label>
           <select id="historyEmployee" class="input">
             <option value="">ทั้งหมด</option>
           </select>
@@ -103,12 +109,16 @@
       <div id="historyResult" class="result-list"></div>
     </section>
 
-    <!-- ---------- หน้า 3: พนักงาน ---------- -->
+    <!-- ---------- หน้า 3: พนักงาน (เข้าจากตั้งค่า) ---------- -->
     <section id="page-employees" class="page">
       <div class="page-head">
-        <h2 class="page-title">จัดการพนักงาน</h2>
+        <div>
+          <button type="button" class="btn btn-outline btn-back" data-page="settings">← ตั้งค่า</button>
+          <h2 class="page-title">จัดการพนักงาน</h2>
+        </div>
         <button id="btnAddEmployee" type="button" class="btn btn-primary">+ เพิ่มพนักงาน</button>
       </div>
+      <p class="hint">หน้านี้เก็บรายชื่อทั้งหมดไว้ ตารางหลักจะแสดงเฉพาะโปรไฟล์ของเจ้าของ</p>
       <div id="employeeList" class="card-list"></div>
     </section>
 
@@ -121,8 +131,9 @@
       <div id="shiftList" class="card-list"></div>
     </section>
 
-    <!-- ---------- หน้า 5: สรุป ---------- -->
+    <!-- ---------- หน้า 5: สรุป (เข้าจากตั้งค่า) ---------- -->
     <section id="page-summary" class="page">
+      <button type="button" class="btn btn-outline btn-back" data-page="settings">← ตั้งค่า</button>
       <h2 class="page-title">สรุปการทำงานรายวัน</h2>
       <div class="panel">
         <div class="form-row">
@@ -133,6 +144,32 @@
       </div>
       <div id="summaryResult" class="result-list"></div>
       <div id="summaryTotal" class="summary-total"></div>
+    </section>
+
+    <!-- ---------- หน้าตั้งค่า ---------- -->
+    <section id="page-settings" class="page">
+      <h2 class="page-title">ตั้งค่า</h2>
+
+      <div class="panel">
+        <h3 class="panel-title">โปรไฟล์ของฉัน</h3>
+        <div id="ownerCard" class="owner-card"></div>
+        <button id="btnEditOwner" type="button" class="btn btn-primary btn-block">แก้ไขโปรไฟล์</button>
+        <div class="form-row owner-pick" id="ownerPickRow" hidden>
+          <label for="ownerSelect">ใช้ตารางของ</label>
+          <select id="ownerSelect" class="input"></select>
+          <p class="hint">ถ้ามีหลายคนในเครื่อง จะเลือกคนหนึ่งเป็นเจ้าของตารางหลัก คนอื่นยังดูและแก้ได้จากเครื่องมือทีม</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">เครื่องมือทีม</h3>
+        <p class="hint">เมนูพนักงาน สรุปจำนวนคน และมุมมองตารางทีม ถูกย้ายมาไว้ที่นี่ ข้อมูลเดิมไม่ถูกลบ</p>
+        <div class="btn-stack">
+          <button type="button" class="btn btn-outline btn-block" data-page="employees">จัดการพนักงาน</button>
+          <button type="button" class="btn btn-outline btn-block" data-page="summary">สรุปจำนวนคนต่อผลัด</button>
+          <button type="button" class="btn btn-outline btn-block" id="btnOpenTeamSchedule">ตารางทีม / สลับมุมมอง</button>
+        </div>
+      </div>
     </section>
 
     <!-- ---------- หน้า 6: สำรอง / นำเข้า ---------- -->
