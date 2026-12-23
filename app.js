@@ -521,25 +521,57 @@ function saveJSON(key, value) {
   }
 }
 
-function saveEmployees() { return saveJSON(LS_EMPLOYEES, state.employees); }
-function saveShifts() { return saveJSON(LS_SHIFTS, state.shifts); }
-function saveSchedule() { return saveJSON(LS_SCHEDULE, state.schedule); }
-function saveOwnerId() {
+// คิวserialized กันการบันทึกขึ้น cloud พร้อมกัน
+let syncChain = Promise.resolve();
+
+function cacheStateToLocal() {
+  const a = saveJSON(LS_EMPLOYEES, state.employees);
+  const b = saveJSON(LS_SHIFTS, state.shifts);
+  const c = saveJSON(LS_SCHEDULE, state.schedule);
+  let d = true;
   try {
     if (state.ownerId) localStorage.setItem(LS_OWNER, state.ownerId);
     else localStorage.removeItem(LS_OWNER);
-    return true;
   } catch (err) {
-    showToast('บันทึกข้อมูลไม่สำเร็จ (พื้นที่เก็บข้อมูลเต็มหรือถูกปิดใช้งาน)');
-    return false;
+    d = false;
+  }
+  return a && b && c && d;
+}
+
+function currentSnapshot() {
+  return {
+    employees: state.employees,
+    shifts: state.shifts,
+    schedule: state.schedule,
+    ownerId: state.ownerId
+  };
+}
+
+function saveEmployees() { return saveAll(); }
+function saveShifts() { return saveAll(); }
+function saveSchedule() { return saveAll(); }
+function saveOwnerId() { return saveAll(); }
+
+async function performCloudSave() {
+  if (typeof ShiftMateCloud === 'undefined' || !ShiftMateCloud.isSignedIn()) return;
+  try {
+    await ShiftMateCloud.saveSnapshot(currentSnapshot());
+    state.needsMigration = false;
+    updateMigrationUI();
+    setSyncStatus('ซิงค์แล้ว');
+  } catch (err) {
+    setSyncStatus('ซิงค์ไม่สำเร็จ', true);
+    showToast('บันทึกออนไลน์ไม่สำเร็จ ข้อมูลยังอยู่ในเครื่องนี้: ' + (err.message || ''));
   }
 }
+
 function saveAll() {
-  const a = saveEmployees();
-  const b = saveShifts();
-  const c = saveSchedule();
-  const d = saveOwnerId();
-  return a && b && c && d;
+  // เขียนแคชในเครื่องก่อนเสมอ เพื่อไม่ให้ข้อมูลหายแม้อินเทอร์เน็ตหลุด
+  const cached = cacheStateToLocal();
+  if (typeof ShiftMateCloud !== 'undefined' && ShiftMateCloud.isSignedIn()) {
+    syncChain = syncChain.then(performCloudSave);
+  }
+  return cached;
 }
 
 // สร้างรายการผลัดเริ่มต้นพร้อม id
@@ -560,11 +592,16 @@ function buildDefaultShifts() {
   });
 }
 
-// โหลดข้อมูลทั้งหมดเข้า state
-function loadAll() {
+// โหลดข้อมูลจากเครื่อง (แคช) เข้า state คืนค่าว่ามีข้อมูลจริงหรือไม่
+function loadLocalState() {
   const rawEmps = loadJSON(LS_EMPLOYEES, null);
   const rawShifts = loadJSON(LS_SHIFTS, null);
   const rawSched = loadJSON(LS_SCHEDULE, null);
+
+  const hasData =
+    (Array.isArray(rawEmps) && rawEmps.length > 0) ||
+    (Array.isArray(rawShifts) && rawShifts.length > 0) ||
+    (rawSched && typeof rawSched === 'object' && Object.keys(rawSched).length > 0);
 
   const clean = sanitizeAll(rawEmps, rawShifts, rawSched);
   state.employees = clean.employees;
@@ -574,14 +611,59 @@ function loadAll() {
   // ครั้งแรก (ยังไม่เคยมีข้อมูลผลัด) → ใส่ผลัดเริ่มต้น
   if (!Array.isArray(rawShifts)) {
     state.shifts = buildDefaultShifts();
-    saveShifts();
+    saveJSON(LS_SHIFTS, state.shifts);
   }
 
-  const storedOwner = (function () {
-    try { return localStorage.getItem(LS_OWNER) || ''; }
-    catch (err) { return ''; }
-  })();
-  state.ownerId = storedOwner;
+  try { state.ownerId = localStorage.getItem(LS_OWNER) || ''; }
+  catch (err) { state.ownerId = ''; }
+  return Boolean(hasData);
+}
+
+// โหลดข้อมูลทั้งหมดเข้า state: ใช้ cloud เป็นแหล่งความจริงถ้าล็อกอินอยู่
+async function loadAll() {
+  state.needsMigration = false;
+  if (typeof ShiftMateCloud === 'undefined' || !ShiftMateCloud.isSignedIn()) {
+    loadLocalState();
+    updateMigrationUI();
+    return;
+  }
+  try {
+    const cloudSnap = await ShiftMateCloud.loadSnapshot();
+    if (cloudSnap) {
+      const clean = sanitizeAll(cloudSnap.employees, cloudSnap.shifts, cloudSnap.schedule);
+      state.employees = clean.employees;
+      state.shifts = clean.shifts;
+      state.schedule = clean.schedule;
+      state.ownerId = cloudSnap.ownerId || '';
+      cacheStateToLocal();
+      setSyncStatus('ซิงค์แล้ว');
+    } else {
+      state.needsMigration = loadLocalState();
+      setSyncStatus(state.needsMigration ? 'ยังไม่ได้ย้ายข้อมูล' : 'ออนไลน์');
+    }
+  } catch (err) {
+    loadLocalState();
+    setSyncStatus('ซิงค์ไม่สำเร็จ', true);
+    showToast('โหลดข้อมูลออนไลน์ไม่สำเร็จ แสดงข้อมูลจากเครื่องนี้แทน: ' + (err.message || ''));
+  }
+  updateMigrationUI();
+}
+
+// ย้ายข้อมูลเดิมในเครื่องขึ้น cloud ครั้งแรก
+async function migrateLocalToCloud() {
+  if (typeof ShiftMateCloud === 'undefined' || !ShiftMateCloud.isSignedIn()) return;
+  loadLocalState();
+  try {
+    await ShiftMateCloud.saveSnapshot(currentSnapshot());
+    state.needsMigration = false;
+    cacheStateToLocal();
+    updateMigrationUI();
+    setSyncStatus('ซิงค์แล้ว');
+    showToast('ย้ายข้อมูลจากเครื่องนี้ขึ้นออนไลน์แล้ว');
+  } catch (err) {
+    setSyncStatus('ซิงค์ไม่สำเร็จ', true);
+    showToast('ย้ายข้อมูลไม่สำเร็จ: ' + (err.message || ''));
+  }
 }
 
 
@@ -2295,6 +2377,10 @@ function bindSettings() {
     showToast('เปลี่ยนเจ้าของตารางแล้ว');
   });
   $('#btnOpenTeamSchedule').addEventListener('click', openTeamSchedule);
+  $('#migrateBtn').addEventListener('click', function () {
+    if (!confirm('ย้ายข้อมูลจากเครื่องนี้ขึ้นบัญชีออนไลน์\nข้อมูลเดิมบนเครื่องจะถูกแทนที่ด้วยข้อมูลออนไลน์ ต้องการดำเนินการต่อหรือไม่?')) return;
+    migrateLocalToCloud();
+  });
 }
 
 
@@ -2323,25 +2409,105 @@ function bindModals() {
   });
 }
 
-function init() {
-  loadAll();
+let appStarted = false;
+
+function showLoginOverlay() {
+  const overlay = $('#loginOverlay');
+  if (overlay) overlay.hidden = false;
+  const err = $('#loginError');
+  if (err) { err.hidden = true; err.textContent = ''; }
+  const pass = $('#loginPassword');
+  if (pass) pass.value = '';
+}
+
+function hideLoginOverlay() {
+  const overlay = $('#loginOverlay');
+  if (overlay) overlay.hidden = true;
+}
+
+function setSyncStatus(text, isError) {
+  const el = $('#syncStatus');
+  if (!el) return;
+  el.textContent = text || '';
+  el.classList.toggle('error', !!isError);
+}
+
+function updateMigrationUI() {
+  const btn = $('#migrateBtn');
+  if (btn) btn.hidden = !state.needsMigration;
+}
+
+function bindLogin() {
+  const form = $('#loginForm');
+  if (!form) return;
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    const err = $('#loginError');
+    const btn = $('#loginSubmit');
+    err.hidden = true;
+    err.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'กำลังเข้าสู่ระบบ...';
+    try {
+      await ShiftMateCloud.signIn({
+        email: $('#loginEmail').value,
+        password: $('#loginPassword').value
+      });
+      hideLoginOverlay();
+      await startApp();
+    } catch (error) {
+      err.textContent = error.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่';
+      err.hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'เข้าสู่ระบบ';
+    }
+  });
+}
+
+function bindSignOut() {
+  const btn = $('#signOutBtn');
+  if (!btn) return;
+  btn.addEventListener('click', function () {
+    if (!confirm('ออกจากระบบใช่หรือไม่? ข้อมูลออนไลน์ยังคงอยู่และเข้าสู่ระบบใหม่ได้')) return;
+    ShiftMateCloud.signOut();
+    setSyncStatus('');
+    showLoginOverlay();
+  });
+}
+
+async function startApp() {
+  await loadAll();
   const firstRun = state.employees.length === 0;
   const multiWithoutOwner = state.employees.length > 1 && !(state.ownerId && getEmployee(state.ownerId));
   ensureOwnerProfile({ announceCreated: firstRun, announce: multiWithoutOwner });
 
-  bindNavigation();
-  bindToolbar();
-  bindScheduleClicks();
-  bindAssignModal();
-  bindEmployees();
-  bindShifts();
-  bindSummaryHistory();
-  bindSettings();
-  bindBackup();
-  bindModals();
+  if (!appStarted) {
+    bindNavigation();
+    bindToolbar();
+    bindScheduleClicks();
+    bindAssignModal();
+    bindEmployees();
+    bindShifts();
+    bindSummaryHistory();
+    bindSettings();
+    bindBackup();
+    bindModals();
+    appStarted = true;
+  }
 
   $('#summaryDate').value = toISO(new Date());
   openPersonalSchedule();
+}
+
+async function init() {
+  bindLogin();
+  bindSignOut();
+  if (typeof ShiftMateCloud !== 'undefined' && ShiftMateCloud.isSignedIn()) {
+    await startApp();
+  } else {
+    showLoginOverlay();
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);

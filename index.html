@@ -12,6 +12,22 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- ==================== หน้าเข้าสู่ระบบ (แสดงเมื่อยังไม่ล็อกอิน) ==================== -->
+  <div id="loginOverlay" class="login-overlay" hidden>
+    <div class="login-card">
+      <h1 class="login-title">ตารางงานของฉัน — ShiftMate</h1>
+      <p class="login-sub">เข้าสู่ระบบเพื่อให้ข้อมูลตารางงานไม่หายและเปิดได้ข้ามอุปกรณ์</p>
+      <form id="loginForm" class="login-form">
+        <label for="loginEmail">อีเมล</label>
+        <input id="loginEmail" type="email" class="input" autocomplete="email" required placeholder="อีเมลของคุณ">
+        <label for="loginPassword">รหัสผ่าน</label>
+        <input id="loginPassword" type="password" class="input" autocomplete="current-password" required placeholder="รหัสผ่าน">
+        <p id="loginError" class="login-error" role="alert" hidden></p>
+        <button id="loginSubmit" type="submit" class="btn btn-primary btn-block">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+  </div>
+
   <!-- ==================== ไอคอน SVG (ใช้ผ่าน <use href="#i-ชื่อ">) ====================
        เส้นใช้สี currentColor จึงเปลี่ยนสีตามข้อความของปุ่ม -->
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -32,6 +48,7 @@
   <!-- ==================== HEADER (sticky) ==================== -->
   <header id="appHeader" class="app-header">
     <h1 class="app-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-calendar"></use></svg> ตารางงานของฉัน</h1>
+    <span id="syncStatus" class="sync-status" aria-live="polite"></span>
     <!-- ปุ่ม Hamburger แสดงเฉพาะมือถือ: กดเพื่อเปิด/ปิดเมนู Nav -->
     <button id="btnHamburger" class="hamburger" type="button"
             aria-label="เปิดเมนู" aria-expanded="false" aria-controls="mainNav">
@@ -168,6 +185,15 @@
           <button type="button" class="btn btn-outline btn-block" data-page="employees">จัดการพนักงาน</button>
           <button type="button" class="btn btn-outline btn-block" data-page="summary">สรุปจำนวนคนต่อผลัด</button>
           <button type="button" class="btn btn-outline btn-block" id="btnOpenTeamSchedule">ตารางทีม / สลับมุมมอง</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 class="panel-title">บัญชีออนไลน์</h3>
+        <p class="hint">ข้อมูลของคุณเก็บบนบัญชีนี้และเปิดได้ทุกอุปกรณ์หลังเข้าสู่ระบบ</p>
+        <div class="btn-stack">
+          <button id="migrateBtn" type="button" class="btn btn-primary btn-block" hidden>ย้ายข้อมูลจากเครื่องนี้ขึ้นออนไลน์</button>
+          <button id="signOutBtn" type="button" class="btn btn-outline btn-block">ออกจากระบบ</button>
         </div>
       </div>
     </section>
@@ -341,6 +367,8 @@
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
           integrity="sha512-r22gChDnGvBylk90+2e/ycr3RVrDi8DIOkIGNhJlKfuyQM4tIRAI062MaV8sfjQKYVGjOBaZBOA87z+IhZE9DA=="
           crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="config.js" defer></script>
+  <script src="cloud.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>
