@@ -7,6 +7,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const APP_SRC = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const seedShifts = Array.from({ length: 8 }, (_, i) => ({
+  id: 'S' + (i + 1), code: 'M', name: '', start_time: '07:00', end_time: '16:00',
+  color: '#3498db', overnight: false, ot_until: null, is_off: false, active: true
+}));
 
 function makeElement() {
   return {
@@ -39,7 +43,7 @@ function loadApp(cloud, initialStore) {
   };
   vm.createContext(sandbox);
   vm.runInContext(
-    APP_SRC + '\n;globalThis.__app = { loadAll, saveAll, migrateLocalToCloud, getSyncChain: () => syncChain, state };',
+    APP_SRC + '\n;globalThis.__app = { loadAll, saveAll, ensureOwnerProfile, migrateLocalToCloud, getSyncChain: () => syncChain, state };',
     sandbox
   );
   return { app: sandbox.__app, store, elements };
@@ -143,4 +147,90 @@ test('saveAll ที่เรียกซ้อนกันใช้คิวไ
   release();
   await app.getSyncChain();
   assert.equal(maxActive, 1);
+});
+
+test('cloud มีเพียง seed ผลัดแต่เครื่องมีข้อมูลจริง ต้องไม่ลบข้อมูลในเครื่องและให้ย้ายข้อมูล', async () => {
+  const cloud = {
+    isSignedIn: () => true,
+    loadSnapshot: async () => ({ employees: [], shifts: seedShifts, schedule: {}, ownerId: '' })
+  };
+  const localSched = { '2026-12-23': { local_e: { shiftId: 'S1', ot: false } } };
+  const localShifts = [{ id: 'S1', code: 'M', name: 'เช้า', startTime: '07:00', endTime: '16:00', color: '#f39c12', overnight: false, otUntil: null, isOff: false, active: true }];
+  const { app, store } = loadApp(cloud, {
+    wk_employees: JSON.stringify(localEmp),
+    wk_shifts: JSON.stringify(localShifts),
+    wk_schedule: JSON.stringify(localSched)
+  });
+
+  await app.loadAll();
+
+  assert.equal(app.state.employees.length, 1);
+  assert.equal(app.state.employees[0].id, 'local_e');
+  assert.equal(JSON.stringify(app.state.schedule), JSON.stringify(localSched));
+  assert.equal(app.state.needsMigration, true);
+  assert.equal(JSON.parse(store.get('wk_employees'))[0].id, 'local_e');
+  assert.equal(JSON.stringify(JSON.parse(store.get('wk_schedule'))), JSON.stringify(localSched));
+});
+
+test('ยังไม่ย้ายข้อมูลต้องไม่บันทึกขึ้น cloud แม้ ensureOwnerProfile เรียก saveOwnerId', async () => {
+  let calls = 0;
+  const cloud = {
+    isSignedIn: () => true,
+    loadSnapshot: async () => null,
+    saveSnapshot: async (snap) => { calls++; return snap; }
+  };
+  const { app } = loadApp(cloud, { wk_employees: JSON.stringify(localEmp), wk_shifts: '[]' });
+  await app.loadAll();
+  assert.equal(app.state.needsMigration, true);
+
+  app.ensureOwnerProfile();
+  await app.getSyncChain();
+  assert.equal(calls, 0);
+});
+
+test('migrateLocalToCloud ต่อคิวหลัง save ที่ค้างอยู่ ไม่ให้ RPC พร้อมกัน', async () => {
+  let active = 0;
+  let maxActive = 0;
+  let calls = 0;
+  const cloud = {
+    isSignedIn: () => true,
+    loadSnapshot: async () => null,
+    saveSnapshot: () => new Promise((resolve) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      calls++;
+      setTimeout(() => { active--; resolve({}); }, 5);
+    })
+  };
+  const { app } = loadApp(cloud, { wk_employees: JSON.stringify(localEmp), wk_shifts: '[]' });
+  await app.loadAll();
+  app.state.needsMigration = false; // มี save ที่รออยู่ในคิว
+
+  app.saveAll();
+  await app.migrateLocalToCloud();
+  await app.getSyncChain();
+
+  assert.equal(calls, 2);
+  assert.equal(maxActive, 1);
+  assert.equal(app.state.needsMigration, false);
+});
+
+test('session ใช้ไม่ได้ (isAuthError) ต้องล็อกอินใหม่และคงแคชในเครื่อง', async () => {
+  let signedOut = false;
+  const err = new Error('เข้าสู่ระบบไม่สำเร็จ กรุณาล็อกอินใหม่');
+  err.isAuthError = true;
+  const cloud = {
+    isSignedIn: () => true,
+    signOut: () => { signedOut = true; },
+    loadSnapshot: async () => { throw err; }
+  };
+  const { app, store, elements } = loadApp(cloud, { wk_employees: JSON.stringify(localEmp), wk_shifts: '[]' });
+
+  await app.loadAll();
+
+  assert.equal(signedOut, true);
+  assert.equal(elements.get('#loginOverlay').hidden, false);
+  assert.match(elements.get('#loginError').textContent, /เข้าสู่ระบบใหม่/);
+  assert.equal(app.state.employees[0].id, 'local_e');
+  assert.equal(JSON.parse(store.get('wk_employees'))[0].id, 'local_e');
 });

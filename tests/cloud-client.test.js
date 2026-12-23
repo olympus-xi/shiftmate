@@ -133,6 +133,9 @@ test('RPC ตอบ 401 โยนข้อความภาษาไทยแ�
   setupFetch(() => jsonResponse({ message: 'JWT expired' }, 401));
   globalThis.SHIFTMATE_CONFIG = { supabaseUrl: URL, supabasePublishableKey: KEY };
 
-  await assert.rejects(() => cloud.loadSnapshot(), /เข้าสู่ระบบ|ล็อกอิน|ไม่สำเร็จ/);
+  await assert.rejects(
+    () => cloud.loadSnapshot(),
+    (e) => /เข้าสู่ระบบ|ล็อกอิน|ไม่สำเร็จ/.test(e.message) && e.isAuthError === true
+  );
   assert.ok(store.get('wk_supabase_session'), 'ต้องคง session ไว้ไม่ให้ข้อมูลหาย');
 });

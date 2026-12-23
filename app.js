@@ -560,6 +560,7 @@ async function performCloudSave() {
     updateMigrationUI();
     setSyncStatus('ซิงค์แล้ว');
   } catch (err) {
+    if (handleCloudAuthError(err)) return;
     setSyncStatus('ซิงค์ไม่สำเร็จ', true);
     showToast('บันทึกออนไลน์ไม่สำเร็จ ข้อมูลยังอยู่ในเครื่องนี้: ' + (err.message || ''));
   }
@@ -568,7 +569,8 @@ async function performCloudSave() {
 function saveAll() {
   // เขียนแคชในเครื่องก่อนเสมอ เพื่อไม่ให้ข้อมูลหายแม้อินเทอร์เน็ตหลุด
   const cached = cacheStateToLocal();
-  if (typeof ShiftMateCloud !== 'undefined' && ShiftMateCloud.isSignedIn()) {
+  // ยังไม่ย้ายข้อมูลเดิมขึ้น cloud → อย่าอัปโหลดอัตโนมัติก่อนผู้ใช้ยืนยัน
+  if (!state.needsMigration && typeof ShiftMateCloud !== 'undefined' && ShiftMateCloud.isSignedIn()) {
     syncChain = syncChain.then(performCloudSave);
   }
   return cached;
@@ -629,7 +631,12 @@ async function loadAll() {
   }
   try {
     const cloudSnap = await ShiftMateCloud.loadSnapshot();
-    if (cloudSnap) {
+    // ถ้า cloud มีแค่ผลัด seed (ยังไม่มีพนักงาน/ตาราง) อย่าทับข้อมูลเดิมในเครื่อง
+    const hasCloudData = !!cloudSnap && (
+      (cloudSnap.employees && cloudSnap.employees.length > 0) ||
+      (cloudSnap.schedule && Object.keys(cloudSnap.schedule).length > 0)
+    );
+    if (hasCloudData) {
       const clean = sanitizeAll(cloudSnap.employees, cloudSnap.shifts, cloudSnap.schedule);
       state.employees = clean.employees;
       state.shifts = clean.shifts;
@@ -643,27 +650,33 @@ async function loadAll() {
     }
   } catch (err) {
     loadLocalState();
+    if (handleCloudAuthError(err)) return;
     setSyncStatus('ซิงค์ไม่สำเร็จ', true);
     showToast('โหลดข้อมูลออนไลน์ไม่สำเร็จ แสดงข้อมูลจากเครื่องนี้แทน: ' + (err.message || ''));
   }
   updateMigrationUI();
 }
 
-// ย้ายข้อมูลเดิมในเครื่องขึ้น cloud ครั้งแรก
+// ย้ายข้อมูลเดิมในเครื่องขึ้น cloud ครั้งแรก (ผ่านคิวเดียวกับการบันทึกทั้งหมด)
 async function migrateLocalToCloud() {
   if (typeof ShiftMateCloud === 'undefined' || !ShiftMateCloud.isSignedIn()) return;
-  loadLocalState();
-  try {
-    await ShiftMateCloud.saveSnapshot(currentSnapshot());
-    state.needsMigration = false;
-    cacheStateToLocal();
-    updateMigrationUI();
-    setSyncStatus('ซิงค์แล้ว');
-    showToast('ย้ายข้อมูลจากเครื่องนี้ขึ้นออนไลน์แล้ว');
-  } catch (err) {
-    setSyncStatus('ซิงค์ไม่สำเร็จ', true);
-    showToast('ย้ายข้อมูลไม่สำเร็จ: ' + (err.message || ''));
-  }
+  await syncChain;
+  syncChain = syncChain.then(async function () {
+    loadLocalState();
+    try {
+      await ShiftMateCloud.saveSnapshot(currentSnapshot());
+      state.needsMigration = false;
+      cacheStateToLocal();
+      updateMigrationUI();
+      setSyncStatus('ซิงค์แล้ว');
+      showToast('ย้ายข้อมูลจากเครื่องนี้ขึ้นออนไลน์แล้ว');
+    } catch (err) {
+      if (handleCloudAuthError(err)) return;
+      setSyncStatus('ซิงค์ไม่สำเร็จ', true);
+      showToast('ย้ายข้อมูลไม่สำเร็จ: ' + (err.message || ''));
+    }
+  });
+  return syncChain;
 }
 
 
@@ -2411,13 +2424,24 @@ function bindModals() {
 
 let appStarted = false;
 
-function showLoginOverlay() {
+function showLoginOverlay(message) {
   const overlay = $('#loginOverlay');
   if (overlay) overlay.hidden = false;
   const err = $('#loginError');
-  if (err) { err.hidden = true; err.textContent = ''; }
+  if (err) {
+    err.textContent = message || '';
+    err.hidden = !message;
+  }
   const pass = $('#loginPassword');
   if (pass) pass.value = '';
+}
+
+function handleCloudAuthError(err) {
+  if (!err || !err.isAuthError) return false;
+  ShiftMateCloud.signOut();
+  setSyncStatus('');
+  showLoginOverlay('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+  return true;
 }
 
 function hideLoginOverlay() {

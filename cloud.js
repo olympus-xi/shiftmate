@@ -162,7 +162,9 @@
 
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) {
-        throw new Error('เข้าสู่ระบบไม่สำเร็จ กรุณาล็อกอินใหม่');
+        const err = new Error('เข้าสู่ระบบไม่สำเร็จ กรุณาล็อกอินใหม่');
+        err.isAuthError = true;
+        throw err;
       }
       throw new Error('เชื่อมต่อฐานข้อมูลไม่สำเร็จ (รหัส ' + res.status + ')');
     }
@@ -199,13 +201,17 @@
     if (session.expires_at > Math.floor(Date.now() / 1000) + 60) return session;
 
     if (!session.refresh_token) {
-      throw new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      const err = new Error('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      err.isAuthError = true;
+      throw err;
     }
     const data = await apiFetch('/auth/v1/token?grant_type=refresh_token', {
       refresh_token: session.refresh_token
     });
     if (!data || !data.access_token) {
-      throw new Error('ต่ออายุการล็อกอินไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่');
+      const err = new Error('ต่ออายุการล็อกอินไม่สำเร็จ กรุณาเข้าสู่ระบบใหม่');
+      err.isAuthError = true;
+      throw err;
     }
     const fresh = normalizeAuth(data);
     writeSession(fresh);
