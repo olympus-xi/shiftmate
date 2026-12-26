@@ -164,9 +164,10 @@ begin
     raise exception 'ต้องเข้าสู่ระบบก่อนบันทึกข้อมูล';
   end if;
 
-  delete from public.schedule;
-  delete from public.shifts;
-  delete from public.employees;
+  -- Supabase กัน DELETE/UPDATE ที่ไม่มี WHERE (safeupdate) → ระบุ owner_id ทุกครั้ง
+  delete from public.schedule where owner_id = v_uid;
+  delete from public.shifts where owner_id = v_uid;
+  delete from public.employees where owner_id = v_uid;
 
   insert into public.employees (id, code, fullname, position, phone, owner_id)
   select

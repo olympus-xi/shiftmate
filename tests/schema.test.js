@@ -35,3 +35,12 @@ test('schema seed ผลัดเริ่มต้น 8 รายการเ�
     assert.match(sql, new RegExp(`'${code}'`), code);
   }
 });
+
+test('ทุก DELETE ใน shiftmate_save_snapshot ต้องมี WHERE owner_id = v_uid ( Supabase safeupdate )', () => {
+  const fn = sql.slice(sql.indexOf('create or replace function public.shiftmate_save_snapshot'));
+  const deletes = (fn.match(/delete from public\.[a-z_]+[^;]*;/gi) || []).map(s => s.replace(/\s+/g, ' ').toLowerCase());
+  assert.equal(deletes.length, 3);
+  for (const stmt of deletes) {
+    assert.match(stmt, /where owner_id = v_uid/, stmt);
+  }
+});
