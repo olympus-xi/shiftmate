@@ -161,12 +161,23 @@
     }
 
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
+      let data = null;
+      try { data = await res.json(); } catch (err) { data = null; }
+      const authCode = data && (data.error_code || data.error || '');
+      const authText = data && (data.msg || data.message || '');
+      // GoTrue ตอบ 400 เมื่อ refresh token หมดอายุ/ไม่ถูกต้อง ไม่ใช่ 401
+      const isAuthFailure = res.status === 401 || res.status === 403 ||
+        (path.indexOf('/auth/v1/') === 0 && (res.status === 400 || res.status === 422) &&
+          (authCode === 'validation_failed' || authCode === 'invalid_grant' ||
+           authCode === 'refresh_token_not_found' || /refresh token|jwt/i.test(authText)));
+      if (isAuthFailure) {
         const err = new Error('เข้าสู่ระบบไม่สำเร็จ กรุณาล็อกอินใหม่');
         err.isAuthError = true;
         throw err;
       }
-      throw new Error('เชื่อมต่อฐานข้อมูลไม่สำเร็จ (รหัส ' + res.status + ')');
+      const detail = data && (data.message || data.msg);
+      throw new Error('เชื่อมต่อฐานข้อมูลไม่สำเร็จ (รหัส ' + res.status +
+        (detail ? ': ' + detail : '') + ')');
     }
     return res.json();
   }

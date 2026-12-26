@@ -139,3 +139,20 @@ test('RPC ตอบ 401 โยนข้อความภาษาไทยแ�
   );
   assert.ok(store.get('wk_supabase_session'), 'ต้องคง session ไว้ไม่ให้ข้อมูลหาย');
 });
+
+test('รีเฟรช token ไม่สำเร็จ (400 validation_failed) ต้องถือเป็น auth error', async () => {
+  const store = setupStorage();
+  store.set('wk_supabase_session', JSON.stringify({
+    access_token: 'expired', refresh_token: 'bad_refresh',
+    expires_at: Math.floor(Date.now() / 1000) - 10
+  }));
+  setupFetch(() => jsonResponse({
+    code: 400, error_code: 'validation_failed', msg: 'Refresh token is not valid'
+  }, 400));
+  globalThis.SHIFTMATE_CONFIG = { supabaseUrl: URL, supabasePublishableKey: KEY };
+
+  await assert.rejects(
+    () => cloud.loadSnapshot(),
+    (e) => /เข้าสู่ระบบใหม่|ล็อกอินใหม่/.test(e.message) && e.isAuthError === true
+  );
+});
